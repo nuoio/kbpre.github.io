@@ -118,7 +118,7 @@ summary { cursor: pointer; width: fit-content }
 .arrive { animation: appear .32s ease-out both }
 @keyframes appear { from { opacity: 0 } to { opacity: 1 } }
 #reader-controls { position: fixed; inset: auto 0 0; z-index: 1; background: var(--paper); border-top: 1px solid var(--rule); padding-bottom: env(safe-area-inset-bottom,0px) }
-.control-inner { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 77px; padding: 12px 0 }
+.control-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 77px; padding: 12px 0 }
 .read-settings { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px }
 .word-limit { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 14px }
 .word-limit select { appearance: none; font: inherit; color: var(--ink); border: 1px solid var(--input-border); border-radius: 5px; padding: 5px 24px 5px 8px; background: var(--paper) right 8px center / 9px 5px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='5' viewBox='0 0 9 5'%3E%3Cpath d='m1 1 3.5 3L8 1' fill='none' stroke='%23838e7d' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E"); cursor: pointer }
@@ -130,7 +130,10 @@ summary { cursor: pointer; width: fit-content }
 .hint-switch input:checked + .switch-track { background: #5a7747 }
 .hint-switch input:checked + .switch-track::before { transform: translateX(12px) }
 .hint-switch input:focus-visible + .switch-track { outline: 2px solid var(--focus); outline-offset: 3px }
-.read-actions { margin-left: auto; display: flex; align-items: center; gap: 17px }
+.read-actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 17px }
+.rewind-actions, .forward-actions { display: flex; align-items: center; gap: 12px }
+#restart { white-space: nowrap }
+#restart.ready-to-restart { color: var(--accent); font-weight: 600 }
 .quiet-button { font-size: 14px; min-height: 40px }
 .quiet-button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 4px }
 #next { min-width: 97px }
@@ -143,6 +146,8 @@ body:has(dialog[open]) { overflow: hidden }
 #marks-list, #history-list { margin-top: 16px }
 .article-end { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--rule) }
 .dialog-actions { margin-top: 18px }
+#restart-description { margin-top: 8px }
+.restart-actions { display: flex; justify-content: flex-end; gap: 18px }
 .history-row { display: flex; gap: 8px 16px; flex-wrap: wrap; justify-content: space-between; border-top: 1px solid var(--rule); padding: 12px 0 }
 .history-date { font-size: 14px; color: var(--secondary) }
 .mark-row { padding: 14px 0; border-top: 1px solid var(--rule) }
@@ -170,11 +175,11 @@ body:has(dialog[open]) { overflow: hidden }
 @media(max-width: 450px) {
   .read-settings { width: 100%; justify-content: space-between }
   .hint-switch { min-height: 34px }
-  #reader-page { padding-bottom: calc(155px + env(safe-area-inset-bottom,0px)) }
+  #reader-page { padding-bottom: calc(184px + env(safe-area-inset-bottom,0px)) }
 }
 @media(max-width: 365px) {
   .control-inner { flex-wrap: wrap; gap: 0 6px; width: calc(100% - 24px) }
-  .read-actions { gap: 8px }
+  .read-actions, .rewind-actions, .forward-actions { gap: 4px 8px }
   .hint-switch, .quiet-button { font-size: 13px }
   #next { padding-inline: 10px; min-width: 65px }
 }
@@ -234,7 +239,17 @@ body:has(dialog[open]) { overflow: hidden }
       <label class="hint-switch"><input id="hint-mode" type="checkbox" role="switch"><span class="switch-track" aria-hidden="true"></span><span>首词提示</span></label>
       <label class="word-limit">每次显示词数 <select id="word-limit"><option value="0">整句</option><option value="1">1 词</option><option value="2">2 词</option><option value="3">3 词</option><option value="4">4 词</option><option value="5">5 词</option><option value="6">6 词</option><option value="7">7 词</option><option value="8">8 词</option><option value="9">9 词</option><option value="10">10 词</option><option value="12">12 词</option><option value="15">15 词</option><option value="20">20 词</option><option value="30">30 词</option><option value="50">50 词</option></select></label>
     </div>
-    <div class="read-actions"><button type="button" id="hint-word" class="quiet-button" hidden>再提示一个词</button><button type="button" id="previous" class="quiet-button" disabled>上一句</button><button type="button" id="next" class="primary">下一句</button></div>
+    <div class="read-actions">
+      <div class="rewind-actions">
+        <button type="button" id="previous" class="quiet-button" disabled>上一句</button>
+        <button type="button" id="previous-five" class="quiet-button" disabled>上五句</button>
+        <button type="button" id="restart" class="quiet-button" aria-haspopup="dialog">从头背</button>
+      </div>
+      <div class="forward-actions">
+        <button type="button" id="hint-word" class="quiet-button" hidden>再提示一个词</button>
+        <button type="button" id="next" class="primary">下一句</button>
+      </div>
+    </div>
   </div>
 </footer>
 
@@ -246,6 +261,14 @@ body:has(dialog[open]) { overflow: hidden }
 <dialog id="history-dialog" aria-labelledby="history-title">
   <div class="dialog-head"><h2 id="history-title">背诵历史</h2><button type="button" id="close-history" aria-label="关闭背诵历史">关闭</button></div>
   <div id="history-list"></div>
+</dialog>
+<dialog id="restart-dialog" aria-labelledby="restart-title" aria-describedby="restart-description">
+  <div class="dialog-head"><h2 id="restart-title">要从头背吗？</h2></div>
+  <p id="restart-description" class="secondary-text">本轮会存入背诵历史，标记词会保留。</p>
+  <div class="dialog-actions restart-actions">
+    <button type="button" id="restart-cancel" class="quiet-button" autofocus>取消</button>
+    <button type="button" id="restart-confirm" class="primary">确认从头背</button>
+  </div>
 </dialog>
 <p id="notice" role="status" aria-live="polite"></p>
 <span id="announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
@@ -413,6 +436,7 @@ const readScriptFile = (() => {
   const limitSelect = byId('word-limit');
   const marksDialog = byId('marks-dialog');
   const historyDialog = byId('history-dialog');
+  const restartDialog = byId('restart-dialog');
   const historyDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
   const storageKey = 'kuaibei-pre.v1';
   let storageWarning = false;
@@ -420,6 +444,7 @@ const readScriptFile = (() => {
   let doc;
   let page;
   let pending;
+  let restartDoc;
   let fileVersion = 0;
   let noticeTimer;
 
@@ -528,6 +553,15 @@ const readScriptFile = (() => {
     return Math.min(committed + hints, pending.words.length);
   }
 
+  function nextHintSentence() {
+    if (!pending) return -1;
+    if (visibleWords() < pending.words.length) return pending.index;
+    for (let i = pending.index + 1; i < doc.sentences.length; i++) {
+      if (PreCore.tokens(doc.sentences[i]).some(part => part.word)) return i;
+    }
+    return -1;
+  }
+
   function tokenEnd(run, count) {
     if (count === 0) return 0;
     if (count === run.words.length) return run.parts.length;
@@ -586,10 +620,13 @@ const readScriptFile = (() => {
     limitSelect.value = String(state.wordLimit || 0);
     byId('hint-word').hidden = !state.firstWord || done;
     byId('hint-word').textContent = doc.hintPaused && !committed ? '提示首词' : '再提示一个词';
-    byId('hint-word').disabled = !pending || visibleWords() >= pending.words.length;
-    byId('previous').disabled = !doc.cursor && !committed;
+    byId('hint-word').disabled = !state.firstWord || nextHintSentence() < 0;
+    byId('previous').disabled = byId('previous-five').disabled = !doc.cursor && !committed;
+    byId('restart').disabled = !canRestart(doc);
+    byId('restart').classList.toggle('ready-to-restart', done);
     byId('article-end').hidden = !done;
-    byId('next').textContent = done ? '重新背诵' : committed ? '继续本句' : '下一句';
+    byId('next').hidden = done;
+    byId('next').textContent = committed ? '继续本句' : '下一句';
   }
 
   function showReader() {
@@ -626,6 +663,10 @@ const readScriptFile = (() => {
     doc.round = round;
   }
 
+  function canRestart(d) {
+    return Boolean(d.cursor || d.chunkWords || d.hintWords || d.round);
+  }
+
   function resetRound(d) {
     // Earlier versions recorded a position but did not record dates for it.
     const legacyProgress = Math.max(d.cursor, d.seen || 0);
@@ -638,15 +679,40 @@ const readScriptFile = (() => {
     d.hintPaused = false;
   }
 
+  function requestRestart(d) {
+    restartDoc = d;
+    restartDialog.showModal();
+  }
+
+  byId('restart').addEventListener('click', () => requestRestart(doc));
+  byId('restart-cancel').addEventListener('click', () => restartDialog.close());
+  byId('restart-confirm').addEventListener('click', () => {
+    const target = restartDoc;
+    if (!target || !restartDialog.open) return;
+    restartDialog.close();
+    resetRound(target);
+    openDoc(target);
+    window.scrollTo(0, 0);
+    if (page === 'read') byId('next').focus({ preventScroll: true });
+    byId('announce').textContent = '已重新开始背诵。';
+  });
+
+  function completePending(pauseHint) {
+    const revealed = pending;
+    clearHint(revealed);
+    if (!revealed.wrapper) attachRun(revealed);
+    revealed.span.className = '';
+    appendTokens(revealed, revealed.parts.length, true);
+    doc.cursor++;
+    recordProgress(revealed.index);
+    doc.seen = Math.max(doc.seen || 0, doc.cursor);
+    doc.chunkWords = doc.hintWords = 0;
+    doc.hintPaused = pauseHint;
+    pending = doc.cursor < doc.sentences.length ? newRun(doc.cursor) : null;
+  }
+
   function advance() {
-    if (!pending) {
-      resetRound(doc);
-      save();
-      showReader();
-      window.scrollTo(0, 0);
-      byId('announce').textContent = '已重新开始背诵。';
-      return;
-    }
+    if (!pending) return;
     const revealed = pending;
     const limit = state.wordLimit || 0;
     const visible = visibleWords();
@@ -664,33 +730,24 @@ const readScriptFile = (() => {
       return;
     }
 
-    clearHint(revealed);
-    if (!revealed.wrapper) attachRun(revealed);
-    revealed.span.className = '';
-    appendTokens(revealed, revealed.parts.length, true);
-    doc.cursor++;
-    recordProgress(revealed.index);
-    doc.seen = Math.max(doc.seen || 0, doc.cursor);
-    doc.chunkWords = doc.hintWords = 0;
-    // On a capped advance, the next sentence's automatic cue also counts toward the cap.
-    doc.hintPaused = Boolean(limit && count - visible >= limit);
-    pending = doc.cursor < doc.sentences.length ? newRun(doc.cursor) : null;
+    // The next sentence's automatic cue also counts toward a capped advance.
+    completePending(Boolean(limit && count - visible >= limit));
     syncHint(true);
     updateControls();
     save();
     byId('announce').textContent = '第 ' + doc.cursor + ' 句。' + doc.sentences[revealed.index];
     followText(pending?.wrapper || (pending ? revealed.span : byId('article-end')));
+    if (!pending) byId('restart').focus({ preventScroll: true });
   }
 
-  function goBack() {
+  function goBack(steps) {
     const hadPartial = Boolean(committedWords());
     if (!doc.cursor && !hadPartial) return;
     const previousCursor = doc.cursor;
     pending?.wrapper?.remove();
-    if (!hadPartial) {
-      prose.lastElementChild?.remove();
-      doc.cursor--;
-    }
+    const completeSentences = Math.min(doc.cursor, steps - Number(hadPartial));
+    for (let i = 0; i < completeSentences; i++) prose.lastElementChild.remove();
+    doc.cursor -= completeSentences;
     recordProgress(previousCursor);
     doc.chunkWords = doc.hintWords = 0;
     // Rewinding fully hides the sentence until the reader asks for a hint again.
@@ -698,12 +755,14 @@ const readScriptFile = (() => {
     pending = newRun(doc.cursor);
     updateControls();
     save();
-    byId('announce').textContent = '已收起第 ' + (doc.cursor + 1) + ' 句。';
-    if (!doc.cursor) byId('next').focus({ preventScroll: true });
+    byId('announce').textContent = '已收起 ' + (completeSentences + Number(hadPartial)) + ' 句。';
+    if (doc.cursor) followText(prose.lastElementChild);
+    else byId('next').focus();
   }
 
   byId('next').addEventListener('click', advance);
-  byId('previous').addEventListener('click', goBack);
+  byId('previous').addEventListener('click', () => goBack(1));
+  byId('previous-five').addEventListener('click', () => goBack(5));
   limitSelect.addEventListener('change', () => {
     state.wordLimit = Number(limitSelect.value);
     save();
@@ -721,16 +780,28 @@ const readScriptFile = (() => {
     }
   });
   byId('hint-word').addEventListener('click', () => {
-    if (!pending || !state.firstWord) return;
+    if (!state.firstWord) return;
+    const index = nextHintSentence();
+    if (index < 0) return;
+
+    // Confirm fully hinted text, and pass over any intervening punctuation-only sentences.
+    while (doc.cursor < index) completePending(true);
+
+    const run = pending;
     const visible = visibleWords();
-    if (visible >= pending.words.length) return;
+    const word = run.parts[run.words[visible] - 1].text;
     doc.hintPaused = false;
     doc.hintWords = visible - committedWords() + 1;
-    syncHint(true);
+    if (visible + 1 === run.words.length && run.index === doc.sentences.length - 1) {
+      completePending(true);
+    } else {
+      syncHint(true);
+    }
     updateControls();
     save();
-    byId('announce').textContent = '提示，' + pending.parts[pending.words[visible] - 1].text;
-    followText(pending.span);
+    byId('announce').textContent = '提示，' + word;
+    followText(pending ? run.span.lastElementChild || run.span : byId('article-end'));
+    if (!pending) byId('restart').focus({ preventScroll: true });
   });
   prose.addEventListener('click', event => {
     const word = event.target.closest('.word');
@@ -824,14 +895,11 @@ const readScriptFile = (() => {
       button.type = 'button';
       button.addEventListener('click', () => openDoc(d));
       item.append(button);
-      if (d.cursor > 0 || d.hintWords > 0 || d.chunkWords > 0 || d.round) {
+      if (canRestart(d)) {
         const restart = element('button', '从头背诵', 'restart-link');
         restart.type = 'button';
         restart.setAttribute('aria-label', '从头背诵《' + d.title + '》');
-        restart.addEventListener('click', () => {
-          resetRound(d);
-          openDoc(d);
-        });
+        restart.addEventListener('click', () => requestRestart(d));
         item.append(restart);
       }
       list.append(item);
@@ -844,6 +912,7 @@ const readScriptFile = (() => {
   function renderRoute() {
     if (marksDialog.open) marksDialog.close();
     if (historyDialog.open) historyDialog.close();
+    if (restartDialog.open) restartDialog.close();
     doc = state.docs.find(d => d.id === state.current) || state.docs[0];
     // Map links from the previous version into the two current pages.
     const hash = location.hash.slice(1);
@@ -886,7 +955,7 @@ const readScriptFile = (() => {
     if (event.key === storageKey || event.key === null) { state = readState(); updateTheme(); renderRoute(); }
   });
   document.addEventListener('keydown', event => {
-    if (event.code !== 'Space' || page !== 'read' || marksDialog.open || historyDialog.open || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return;
+    if (event.code !== 'Space' || page !== 'read' || marksDialog.open || historyDialog.open || restartDialog.open || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return;
     if (event.target.closest('input,textarea,button,a,summary,[contenteditable]')) return;
     event.preventDefault();
     if (!event.repeat && pending) advance();
