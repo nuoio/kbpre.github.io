@@ -112,6 +112,8 @@ summary { cursor: pointer; width: fit-content }
 .prose:empty { display: none }
 .word, mark { display: inline; background: transparent; font: inherit; color: inherit; line-height: inherit; letter-spacing: inherit; padding: 0; border: 0; border-radius: 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone }
 .word[aria-pressed="true"], mark { background: var(--fruit); color: var(--ink) }
+#prose { -webkit-touch-callout: none }
+@media(pointer: coarse) { #prose { -webkit-user-select: none; user-select: none } }
 @media(hover: hover) { .word:hover { text-decoration: underline; text-decoration-color: #93b76d; text-underline-offset: .2em } }
 .preview-words { color: var(--hint); text-decoration: underline dotted #a5ad9f; text-underline-offset: .2em }
 .more-pending::after { content: "…"; color: #a0a59b; font-family: var(--serif) }
@@ -150,6 +152,7 @@ body:has(dialog[open]) { overflow: hidden }
 .article-end { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--rule) }
 .dialog-actions { margin-top: 18px }
 #restart-description { margin-top: 8px }
+.sentence-preview { margin-top: 8px; color: var(--secondary); overflow-wrap: anywhere }
 .restart-actions { display: flex; justify-content: flex-end; gap: 18px }
 .history-row { display: flex; gap: 8px 16px; flex-wrap: wrap; justify-content: space-between; border-top: 1px solid var(--rule); padding: 12px 0 }
 .history-date { font-size: 14px; color: var(--secondary) }
@@ -278,6 +281,14 @@ body:has(dialog[open]) { overflow: hidden }
   <div class="dialog-actions restart-actions">
     <button type="button" id="restart-cancel" class="quiet-button" autofocus>取消</button>
     <button type="button" id="restart-confirm" class="primary">确认从头背</button>
+  </div>
+</dialog>
+<dialog id="start-here-dialog" aria-labelledby="start-here-title" aria-describedby="start-here-preview">
+  <div class="dialog-head"><h2 id="start-here-title"></h2></div>
+  <p id="start-here-preview" class="sentence-preview"></p>
+  <div class="dialog-actions restart-actions">
+    <button type="button" id="start-here-cancel" class="quiet-button" autofocus>取消</button>
+    <button type="button" id="start-here-confirm" class="primary">从这里开始背</button>
   </div>
 </dialog>
 <p id="notice" role="status" aria-live="polite"></p>
@@ -448,6 +459,7 @@ const readScriptFile = (() => {
   const marksDialog = byId('marks-dialog');
   const historyDialog = byId('history-dialog');
   const restartDialog = byId('restart-dialog');
+  const startHereDialog = byId('start-here-dialog');
   const historyDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
   const storageKey = 'kuaibei-pre.v1';
   let storageWarning = false;
@@ -456,6 +468,9 @@ const readScriptFile = (() => {
   let page;
   let pending;
   let restartDoc;
+  let startHereIndex;
+  let press;
+  let suppressWordClick = false;
   let fileVersion = 0;
   let noticeTimer;
 
@@ -548,6 +563,7 @@ const readScriptFile = (() => {
   function attachRun(run) {
     // Keep the sentence and its preceding whitespace together when removing a hint.
     run.wrapper = element('span');
+    run.wrapper.dataset.sentence = run.index;
     run.wrapper.append(docSeparator(run.index), run.span);
     prose.append(run.wrapper);
   }
@@ -752,14 +768,11 @@ const readScriptFile = (() => {
     if (!pending) byId('restart').focus({ preventScroll: true });
   }
 
-  function goBack(steps) {
-    const hadPartial = Boolean(committedWords());
-    if (!doc.cursor && !hadPartial) return;
+  function rewindTo(index) {
     const previousCursor = doc.cursor;
     pending?.wrapper?.remove();
-    const completeSentences = Math.min(doc.cursor, steps - Number(hadPartial));
-    for (let i = 0; i < completeSentences; i++) prose.lastElementChild.remove();
-    doc.cursor -= completeSentences;
+    for (let i = index; i < previousCursor; i++) prose.lastElementChild.remove();
+    doc.cursor = index;
     recordProgress(previousCursor);
     doc.chunkWords = doc.hintWords = 0;
     // Rewinding fully hides the sentence until the reader asks for a hint again.
@@ -767,9 +780,18 @@ const readScriptFile = (() => {
     pending = newRun(doc.cursor);
     updateControls();
     save();
-    byId('announce').textContent = '已收起 ' + (completeSentences + Number(hadPartial)) + ' 句。';
     if (doc.cursor) followText(prose.lastElementChild);
-    else byId('next').focus();
+    else window.scrollTo(0, 0);
+  }
+
+  function goBack(steps) {
+    const hadPartial = Boolean(committedWords());
+    if (!doc.cursor && !hadPartial) return;
+    const index = Math.max(0, doc.cursor - steps + Number(hadPartial));
+    const hidden = doc.cursor - index + Number(hadPartial);
+    rewindTo(index);
+    byId('announce').textContent = '已收起 ' + hidden + ' 句。';
+    if (!doc.cursor) byId('next').focus();
   }
 
   byId('next').addEventListener('click', advance);
@@ -831,7 +853,71 @@ const readScriptFile = (() => {
     followText(pending ? lastRun.span.lastElementChild || lastRun.span : byId('article-end'));
     if (!pending) byId('restart').focus({ preventScroll: true });
   });
+  function cancelPress() {
+    clearTimeout(press?.timer);
+    press = null;
+  }
+
+  function offerStartHere(sentence) {
+    if (!sentence.isConnected || startHereDialog.open) return;
+    startHereIndex = Number(sentence.dataset.sentence);
+    const preview = sentence.textContent.trim();
+    byId('start-here-title').textContent = '第 ' + (startHereIndex + 1) + ' 句';
+    byId('start-here-preview').textContent = preview.length > 100 ? preview.slice(0, 100) + '…' : preview;
+    startHereDialog.showModal();
+  }
+
+  prose.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    const sentence = event.target.closest('[data-sentence]');
+    if (!sentence) return;
+    cancelPress();
+    suppressWordClick = false;
+    const timer = setTimeout(() => {
+      press = null;
+      if (window.getSelection()?.type === 'Range') return;
+      suppressWordClick = true;
+      offerStartHere(sentence);
+    }, 500);
+    press = { timer, id: event.pointerId, x: event.clientX, y: event.clientY };
+  });
+  window.addEventListener('pointermove', event => {
+    if (event.pointerId !== press?.id) return;
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) {
+      suppressWordClick = true;
+      cancelPress();
+    }
+  });
+  for (const name of ['pointerup', 'pointercancel']) {
+    window.addEventListener(name, event => {
+      if (event.pointerId === press?.id) cancelPress();
+    });
+  }
+  prose.addEventListener('contextmenu', event => {
+    const sentence = event.target.closest('[data-sentence]');
+    if (!sentence) return;
+    event.preventDefault();
+    cancelPress();
+    suppressWordClick = true;
+    offerStartHere(sentence);
+  });
+  prose.addEventListener('keydown', event => {
+    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+    const sentence = event.target.closest('[data-sentence]');
+    if (!sentence) return;
+    event.preventDefault();
+    offerStartHere(sentence);
+  });
+  byId('start-here-cancel').addEventListener('click', () => startHereDialog.close());
+  byId('start-here-confirm').addEventListener('click', () => {
+    startHereDialog.close();
+    rewindTo(startHereIndex);
+    byId('announce').textContent = '可以从第 ' + (startHereIndex + 1) + ' 句开始背。';
+    byId('next').focus({ preventScroll: true });
+  });
+
   prose.addEventListener('click', event => {
+    if (suppressWordClick && event.detail > 0) return;
     const word = event.target.closest('.word');
     if (!word) return;
     const key = word.dataset.key;
@@ -941,6 +1027,8 @@ const readScriptFile = (() => {
     if (marksDialog.open) marksDialog.close();
     if (historyDialog.open) historyDialog.close();
     if (restartDialog.open) restartDialog.close();
+    if (startHereDialog.open) startHereDialog.close();
+    cancelPress();
     doc = state.docs.find(d => d.id === state.current) || state.docs[0];
     // Map links from the previous version into the two current pages.
     const hash = location.hash.slice(1);
@@ -983,7 +1071,7 @@ const readScriptFile = (() => {
     if (event.key === storageKey || event.key === null) { state = readState(); updateTheme(); renderRoute(); }
   });
   document.addEventListener('keydown', event => {
-    if (event.code !== 'Space' || page !== 'read' || marksDialog.open || historyDialog.open || restartDialog.open || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return;
+    if (event.code !== 'Space' || page !== 'read' || document.querySelector('dialog[open]') || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return;
     if (event.target.closest('input,textarea,button,a,summary,[contenteditable]')) return;
     event.preventDefault();
     if (!event.repeat && pending) advance();
